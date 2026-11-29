@@ -1,0 +1,6 @@
+<span class="plan-cell status-{{ item.status }}" title="{{ var_label }} · 센서 간 상쇄 {% if item.cancel_share is not None %}{% widthratio item.cancel_share 1 100 %}%{% else %}—{% endif %} · 날짜 간 상쇄 {% if item.date_cancel_share is not None %}{% widthratio item.date_cancel_share 1 100 %}%{% else %}—{% endif %} · 센서 간 범위 평균 {{ item.spread_text }}{{ unit }}{% if item.cancel_hidden_by_exceed %} · ①이 초과라 상쇄 배지 생략{% endif %}">
+  <span class="plan-var">{{ var_label }}</span>
+  <span class="status-chip status-{{ item.status }}">{{ item.status_short }}</span>
+  <span class="plan-value"{% if item.status == "hold" and item.rmse is not None %} title="유효일 부족 · 판정 보류 · 참고값"{% endif %}>{% if item.rmse is not None %}{{ item.rmse_text }}<small>{{ unit }}</small>{% else %}—{% endif %}{% for flag in item.spatial_flags %}<b class="spatial-flag flag-{{ flag.key }}{% if flag.level == 'resolution' %} is-res{% endif %}" title="{% if flag.level == 'resolution' %}분해능 주의: {% else %}별도 확인: {% endif %}{{ flag.reason }}">{{ flag.short }}{% if flag.level == 'resolution' %}?{% endif %}</b>{% endfor %}</span>
+  <span class="plan-bar" aria-hidden="true">{% if item.relative is not None %}<i style="width: {% widthratio item.relative 1 100 %}%"></i>{% endif %}{% if tolerance and peak %}<em class="plan-tol" style="--tol: {% widthratio tolerance peak 100 %}%"></em>{% endif %}</span>
+</span>

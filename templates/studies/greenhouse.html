@@ -1,0 +1,48 @@
+{% extends "studies/flow_base.html" %}
+{% load static %}
+{% block flow %}
+<section class="flow-section">
+  <div class="eyebrow">STEP 3 · 온실 크기</div>
+  <h1 class="flow-title">온실의 실제 크기를 입력합니다</h1>
+  <p class="flow-lead">CSV 좌표로 크기를 추정하지 않습니다. 실측한 길이·폭·높이를 입력해 주세요. 이 값은 이 분석 프로젝트에만 저장되며, 기존에 등록된 온실 정보는 바꾸지 않습니다.</p>
+</section>
+<form method="post" class="card flow-form" id="greenhouse-form">{% csrf_token %}
+  {% if form.non_field_errors %}<div class="flow-errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+  <fieldset class="shape-choice">
+    <legend>온실 유형</legend>
+    {% for choice in form.shape %}<label class="shape-option">{{ choice.tag }}<span>{{ choice.choice_label }}</span></label>{% endfor %}
+    {% for error in form.shape.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+  </fieldset>
+  <div class="dimension-inputs">
+    {% for field in form %}{% if field.name != 'shape' %}
+    <div class="field">
+      <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+      {{ field }}
+      {% for error in field.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+    </div>
+    {% endif %}{% endfor %}
+  </div>
+  <p class="field-help">좌표 기준: 출입구 쪽 왼쪽 바닥 모서리가 원점, X는 길이(안쪽) 방향, Y는 폭(오른쪽) 방향, Z는 바닥에서 위쪽입니다. 단동은 높이의 68%까지 수직 벽, 그 위는 아치로 계산합니다. 평면 중심(길이/2, 폭/2)은 4단계 중앙 센서 자동 추천에 쓰입니다.</p>
+  {% if summary.has_coordinates %}
+  <div class="flow-note" id="coordinate-hint" data-max-x="{{ summary.max_coordinates.x }}" data-max-y="{{ summary.max_coordinates.y }}" data-max-z="{{ summary.max_coordinates.z }}">
+    CSV 좌표 최댓값 · X {{ summary.max_coordinates.x }}m · Y {{ summary.max_coordinates.y }}m · Z {{ summary.max_coordinates.z }}m. 입력한 크기가 이보다 작으면 4단계에서 해당 센서가 온실 밖 좌표로 표시됩니다.
+    <strong class="coordinate-warning" id="coordinate-warning" hidden></strong>
+  </div>
+  {% endif %}
+  {% if matches %}
+  <div class="flow-note">
+    <strong>CSV 온실ID와 같은 번호의 등록 온실이 있습니다.</strong>
+    {% for item in matches %}
+    <div class="match-row"><span>#{{ item.pk }} {{ item.name }} · {{ item.get_shape_display }} · {{ item.length_m }}×{{ item.width_m }}×{{ item.height_m }}m</span>
+      <button type="button" class="button button-secondary button-small" data-fill-length="{{ item.length_m }}" data-fill-width="{{ item.width_m }}" data-fill-height="{{ item.height_m }}" data-fill-shape="{{ item.shape }}">이 치수 불러오기</button></div>
+    {% endfor %}
+    <p class="field-help">같은 번호라도 같은 온실인지 확인한 뒤 사용해 주세요. 불러와도 등록 온실 정보는 바뀌지 않습니다.</p>
+  </div>
+  {% endif %}
+  <div class="flow-actions">
+    <a class="button button-secondary" href="{% url 'studies:name' project.pk %}">← 이전</a>
+    <button class="button button-primary" type="submit">저장하고 다음 →</button>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/study-greenhouse.js' %}?v=flow-1" defer></script>{% endblock %}

@@ -1,0 +1,85 @@
+{% extends "studies/flow_base.html" %}
+{% load static %}
+{% block head %}<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>{% endblock %}
+{% block flow %}
+<section class="flow-section">
+  <div class="eyebrow">STEP 4 · 센서 위치</div>
+  <h1 class="flow-title">센서 위치를 확인하고 중앙 센서를 확정합니다</h1>
+  <p class="flow-lead">좌표가 모두 있으면 온실 평면 중심(길이/2, 폭/2)에 가장 가까운 센서를 중앙 후보로 추천합니다. 추천은 확정이 아니며, 실제 농가에서 중앙 센서로 쓰는 기기인지 직접 확인해야 분석으로 넘어갑니다. {% if has_csv_coordinates %}CSV 좌표를 불러왔습니다. 실제 설치 위치와 다르면 고쳐 주세요. 고친 값은 이 프로젝트에만 저장되며 CSV 원문은 바뀌지 않습니다.{% else %}CSV에 좌표가 없습니다. 설치 좌표를 입력하면 3D로 확인할 수 있습니다. 좌표 없이도 분석은 할 수 있지만 중앙 위치는 현장 기록으로 확인해야 합니다.{% endif %}</p>
+</section>
+
+{% if periods|length > 1 %}
+<form method="get" class="card period-picker">
+  <label for="period-select"><strong>위치 구간</strong> · 기록 중 센서 위치가 바뀌어 기간을 나눴습니다. 위치가 다른 기간은 섞어서 분석하지 않습니다.</label>
+  <div class="period-row">
+    <select id="period-select" name="period">{% for item in periods %}<option value="{{ item.index }}" {% if item.index == period.index %}selected{% endif %}>기간 {{ item.index|add:1 }} · {{ item.label }} · {{ item.rows }}행</option>{% endfor %}</select>
+    <button class="button button-secondary button-small" type="submit">구간 보기</button>
+  </div>
+</form>
+{% endif %}
+
+{% if errors %}<div class="flow-errors" role="alert"><strong>저장하지 못했습니다.</strong><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+
+<form method="post" class="sensor-layout" id="sensor-form">{% csrf_token %}
+  <input type="hidden" name="period" value="{{ period.index }}">
+  <section class="card scene-card">
+    <div class="section-heading"><div><h2>3D 위치 확인</h2><p>{{ project.get_shape_display }} · {{ project.length_m }} × {{ project.width_m }} × {{ project.height_m }} m · 드래그로 회전, 휠로 확대</p></div><button type="button" class="button button-secondary button-small" id="scene-reset">처음 시점</button></div>
+    <div class="scene-frame" id="scene-frame" data-scene-state="loading">
+      <canvas id="scene-canvas" aria-label="센서 위치 3D 보기"></canvas>
+      <div class="scene-labels" id="scene-labels" aria-hidden="true"></div>
+      <p class="scene-status" id="scene-status" role="status">3D 온실을 불러오는 중…</p>
+    </div>
+    <div class="scene-legend"><span><i class="dot dot-center"></i>중앙 센서</span><span><i class="dot dot-other"></i>비교 센서</span><span><i class="dot dot-off"></i>분석 제외</span><span><i class="ring"></i>온실 기하 중심(L/2, W/2)</span></div>
+    <dl class="geometry-notes" id="geometry-notes">
+      <div><dt>기하 중심</dt><dd id="note-center">X {{ notes.geometric_center.0 }} m · Y {{ notes.geometric_center.1 }} m</dd></div>
+      <div><dt>중앙 센서와 기하 중심의 수평 거리</dt><dd id="note-offset">{% if notes.center_offset is not None %}{{ notes.center_offset }} m (X {{ notes.center_dx }} · Y {{ notes.center_dy }}){% else %}좌표 미입력{% endif %}</dd></div>
+      <div><dt>센서 높이 범위</dt><dd id="note-height">{% if notes.height_range is not None %}{{ notes.height_min }} ~ {{ notes.height_max }} m (차이 {{ notes.height_range }} m){% else %}좌표 미입력{% endif %}</dd></div>
+    </dl>
+  </section>
+
+  <section class="card sensor-table-card">
+    <div class="section-heading"><div><h2>센서 좌표 · 중앙 센서 확정</h2><p>기간 {{ period.index|add:1 }} · {{ period.label }}</p></div></div>
+    <div class="recommend-card" id="recommend-card" data-status="{{ recommendation.status }}">
+      <h3>중앙 센서 자동 추천</h3>
+      <div data-rec-ok {% if recommendation.status != "ok" %}hidden{% endif %}>
+        <p>온실 중심(X {{ notes.geometric_center.0 }} m · Y {{ notes.geometric_center.1 }} m)과 가장 가까운 센서는 <strong data-rec-sensor>{{ recommendation.sensor|default:"" }}</strong>입니다. <span class="muted">수평 거리 <span data-rec-distance>{{ recommendation.distance|default_if_none:"" }}</span> m · 높이(Z)는 계산에 넣지 않음</span></p>
+        <p class="recommend-question">실제 중앙 센서가 <strong data-rec-sensor>{{ recommendation.sensor|default:"" }}</strong>가 맞습니까?</p>
+        <input type="hidden" name="recommended" value="{{ recommendation.sensor|default:'' }}" data-rec-input>
+        <div class="decision-options" role="radiogroup" aria-label="자동 추천 확인">
+          <label class="decision-option"><input type="radio" name="center_decision" value="accept" {% if decision == "accept" %}checked{% endif %}><span>네, <b data-rec-sensor>{{ recommendation.sensor|default:"" }}</b>가 중앙 센서입니다.</span></label>
+          <label class="decision-option"><input type="radio" name="center_decision" value="manual" {% if decision == "manual" %}checked{% endif %}><span>아니요, 다른 센서를 선택하겠습니다.</span></label>
+        </div>
+        <p class="recommend-conflict" data-rec-conflict {% if not recommendation.conflict %}hidden{% endif %}>CSV 위치 설명에는 <b data-loc-center>{{ recommendation.location_center|default:"" }}</b>이(가) '중앙'으로 적혀 있지만, 좌표상 온실 중심과 가장 가까운 센서는 <b data-rec-sensor>{{ recommendation.sensor|default:"" }}</b>입니다. 두 정보가 다르니 현장에서 실제 중앙 센서를 확인해 주세요.</p>
+      </div>
+      <p class="recommend-other" data-rec-other {% if recommendation.status == "ok" %}hidden{% endif %}>{{ recommendation.reason|default:"좌표가 모두 입력되지 않아 자동 추천을 하지 않습니다. 중앙 센서를 직접 선택해 주세요." }}</p>
+      {% if project.sensors_confirmed and project.center_label %}<p class="recommend-previous">저장된 중앙 센서: <b>{{ project.center_label }}</b> · {{ project.get_center_source_display }}{% if project.center_source == "" %} (자동 추천으로 덮어쓰지 않습니다){% endif %}</p>{% endif %}
+    </div>
+    <p class="role-line" id="role-line" aria-live="polite"></p>
+    <ul class="sensor-rows">
+      {% for row in rows %}
+      <li class="sensor-row{% if row.label == center %} is-center{% endif %}{% if row.error %} has-error{% endif %}{% if not row.included %} is-off{% endif %}" data-index="{{ row.index }}">
+        <div class="sensor-row-head">
+          <label class="center-pick"><input type="radio" name="center" value="{{ row.label }}" {% if row.label == center %}checked{% endif %}><span>중앙</span></label>
+          <div class="sensor-name"><strong>{{ row.label }}</strong><small>{{ row.location|default:"위치 설명 없음" }} · {{ row.rows }}행{% if row.segments_total > 1 %} · 위치 구간 {{ row.segment|add:1 }}/{{ row.segments_total }}{% endif %}</small></div>
+          <label class="include-pick"><input type="checkbox" name="include_{{ row.index }}" {% if row.included %}checked{% endif %}><span>분석 포함</span></label>
+        </div>
+        <div class="coordinate-inputs">
+          <label><span>X 길이</span><input type="number" step="0.001" min="0" name="x_{{ row.index }}" value="{{ row.x|default_if_none:'' }}" data-axis="x" inputmode="decimal"></label>
+          <label><span>Y 폭</span><input type="number" step="0.001" min="0" name="y_{{ row.index }}" value="{{ row.y|default_if_none:'' }}" data-axis="y" inputmode="decimal"></label>
+          <label><span>Z 높이</span><input type="number" step="0.001" min="0" name="z_{{ row.index }}" value="{{ row.z|default_if_none:'' }}" data-axis="z" inputmode="decimal"></label>
+        </div>
+        <p class="sensor-row-meta">{% if row.has_csv %}CSV 좌표 <span class="csv-coords">{{ row.csv.0 }}, {{ row.csv.1 }}, {{ row.csv.2 }}</span> <span class="csv-diff" data-csv-diff hidden>· CSV와 다름</span>{% else %}CSV 좌표 없음{% endif %} <span class="center-distance" data-distance>{% if row.distance is not None %}· 중심까지 수평 {{ row.distance }} m{% endif %}</span></p>
+        <p class="field-error" data-row-error {% if not row.error %}hidden{% endif %}>{{ row.error }}</p>
+      </li>
+      {% endfor %}
+    </ul>
+    <label class="confirm-box"><input type="checkbox" name="confirm" {% if request.POST.confirm == 'on' %}checked{% endif %}><span>확정한 중앙 센서가 <strong>실제 농가에서 중앙 센서로 쓰는 기기</strong>이며, 설치 위치를 현장 기록·사진과 대조해 확인했습니다. 좌표는 실험 기간 동안의 실제 설치 위치입니다(확인되지 않은 좌표는 실측값으로 입력하지 않았습니다).</span></label>
+    <div class="flow-actions">
+      <a class="button button-secondary" href="{% url 'studies:greenhouse' project.pk %}">← 이전</a>
+      <button class="button button-primary" type="submit">중앙 센서 확정하고 분석하기 →</button>
+    </div>
+  </section>
+</form>
+{{ scene|json_script:"scene-data" }}
+{% endblock %}
+{% block scripts %}<script type="module" src="{% static 'js/study-sensors.js' %}?v=flow-412"></script>{% endblock %}

@@ -1,0 +1,71 @@
+{% extends "studies/flow_base.html" %}
+{% load static %}
+{% block title %}새 분석 · CSV 업로드{% endblock %}
+{% block flow %}
+<section class="flow-hero">
+  <div class="eyebrow">STEP 1 · CSV 업로드</div>
+  <h1>CSV 하나로 중앙 센서의<br>시간대별 일치도를 확인합니다</h1>
+  <p>중앙 센서 하나의 값이 나머지 센서들의 평균과 <strong>어느 시간대에 비슷하고, 언제 차이가 커지는지</strong> 30분 또는 1시간 단위 시간표로 보여 줍니다. 비교 센서 평균은 온실 전체의 참값이 아니며, 결과는 관측 지점 사이의 일치도입니다.</p>
+</section>
+
+<form class="dropzone" id="dropzone" method="post" action="{% url 'studies:upload' %}" enctype="multipart/form-data" data-state="idle">
+  {% csrf_token %}
+  <input class="dropzone-input" id="csv-file" type="file" name="file" accept=".csv,text/csv" required>
+  <label class="dropzone-body" for="csv-file">
+    <span class="dropzone-icon" aria-hidden="true">CSV</span>
+    <strong class="dropzone-title" id="dropzone-title">CSV 파일을 여기에 끌어다 놓으세요</strong>
+    <span class="dropzone-sub" id="dropzone-sub">또는 <u>파일 선택</u> · 올리면 바로 다음 단계로 이동합니다 · 최대 5MB</span>
+  </label>
+  <noscript><button class="button button-primary" type="submit">업로드</button></noscript>
+</form>
+
+{% if errors %}
+<div class="flow-errors" role="alert">
+  <strong>CSV를 분석할 수 없습니다. 파일은 저장하지 않았습니다.</strong>
+  <ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  <p>아래 지원 형식과 비교해 헤더 이름·센서ID·숫자 형식을 고친 뒤 다시 올려 주세요.</p>
+</div>
+{% endif %}
+
+<div class="flow-grid-2">
+  <article class="card format-card">
+    <h2>지원하는 CSV 형식</h2>
+    <p class="muted">헤더 이름으로 열을 자동 인식합니다. 열 순서는 상관없습니다. UTF-8·CP949 인코딩을 지원합니다.</p>
+    <div class="format-sample"><span>권장</span><code>측정일시,온실ID,센서ID,온도(°C),습도(%),X좌표(m),Y좌표(m),Z좌표(m)</code></div>
+    <div class="format-sample"><span>현장 기록</span><code>날짜,시간,센서,위치,온도(°C),습도(%)</code></div>
+    <div class="format-sample"><span>영문</span><code>timestamp,greenhouse_id,sensor_id,temperature,humidity,x,y,z</code></div>
+    <ul class="format-notes">
+      <li>센서가 <strong>3개 이상</strong> 필요합니다(중앙 1개 + 비교 2개 이상). 센서가 N개면 중앙 1개와 나머지 N−1개의 평균을 비교합니다.</li>
+      <li>센서가 많을수록 한 센서의 결측으로 제외되는 시각이 늘어납니다. 모든 센서가 같은 5분 칸에 값을 남긴 시각만 비교합니다.</li>
+      <li>좌표 열이 없어도 됩니다. 4단계에서 설치 좌표를 입력합니다.</li>
+      <li>빈 값·숫자가 아닌 값은 결측으로 두고 개수를 알려 줍니다. 보간하거나 채우지 않습니다.</li>
+      <li>시각에 +09:00·Z 같은 오프셋이 있으면 한국 시각으로 바꿔 시간대를 나눕니다.</li>
+      <li>xlsx는 Excel에서 <em>CSV UTF-8</em>로 저장한 뒤 올려 주세요.</li>
+    </ul>
+  </article>
+  <article class="card">
+    <h2>이어서 하기</h2>
+    {% if recent %}
+    <ul class="project-mini-list">
+      {% for item in recent %}
+      <li>
+        <a href="{% if item.sensors_confirmed %}{% url 'studies:analysis' item.pk %}{% else %}{% url 'studies:name' item.pk %}{% endif %}">
+          <span class="kind-badge kind-{{ item.data_kind }}">{% if item.is_demo %}DEMO{% else %}실측{% endif %}</span>
+          <strong>{{ item.name|default:item.source_filename }}</strong>
+          <small>{{ item.summary.start }} ~ {{ item.summary.end }} · 센서 {{ item.summary.valid_sensor_count }}개{% if item.sensors_confirmed %} · 결과 보기{% else %} · {{ item.completed_step|add:1 }}단계 진행 중{% endif %}</small>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    <a class="text-link" href="{% url 'studies:list' %}">전체 분석 목록 <span>→</span></a>
+    {% else %}
+    <p class="muted">아직 분석 프로젝트가 없습니다. 실측 CSV를 올리거나 DEMO 예시로 화면 흐름을 먼저 살펴볼 수 있습니다.</p>
+    {% endif %}
+    <form method="post" action="{% url 'studies:demo' %}" class="demo-form">{% csrf_token %}
+      <button class="button button-secondary" type="submit">DEMO 예시로 둘러보기</button>
+      <small class="muted">고정 시드로 만든 예시 데이터입니다. 실측 결과와 구분해 DEMO로 표시합니다.</small>
+    </form>
+  </article>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/study-upload.js' %}?v=flow-1" defer></script>{% endblock %}

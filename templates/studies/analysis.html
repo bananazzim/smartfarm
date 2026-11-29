@@ -1,0 +1,373 @@
+{% extends "studies/flow_base.html" %}
+{% load static %}
+{% block flow %}
+<section class="flow-section result-intro">
+  <div class="eyebrow">STEP 5 · 중앙 센서 일치도 분석 · GSO 4.14</div>
+  <h1 class="flow-title">중앙 센서는 언제 다른 관측 지점과 비슷하고, 언제 달라지는가</h1>
+  {% if result %}
+  <p class="flow-lead">
+    중앙 센서 <strong>{{ result.center }}</strong> vs 비교 센서 평균(<strong>{{ result.others|join:", " }}</strong> · {{ result.others_count }}개, 중앙 제외) ·
+    {{ result.start }} ~ {{ result.end }} · 측정 간격 <strong>{{ result.interval_label }}</strong> · 모든 센서가 같은 시각에 기록한 칸만 비교
+  </p>
+  <p class="role-line">
+    <span class="role-chip role-center">중앙 1개 · {{ result.center }}</span>
+    <span class="role-chip role-other">비교 {{ result.others_count }}개 · {{ result.others|join:", " }}</span>
+    <span class="muted">{% if project.center_source == "recommended" %}좌표 기반 추천을 사용자가 확인함{% elif project.center_source == "manual" %}사용자가 직접 선택함{% else %}4.11에서 지정한 중앙 센서 · <a href="{% url 'studies:sensors' project.pk %}">4단계에서 자동 추천과 대조</a>{% endif %}</span>
+  </p>
+  {% endif %}
+</section>
+
+{% if error %}
+<div class="flow-errors" role="alert"><strong>분석을 실행하지 못했습니다.</strong><p>{{ error }}</p><a class="button button-secondary button-small" href="{% url 'studies:sensors' project.pk %}">센서 설정으로 돌아가기</a></div>
+{% endif %}
+
+{% if result %}
+{% with t=result.variables.temperature h=result.variables.humidity %}
+<details class="flow-note version-note" role="note">
+  <summary><strong>분석 기준 안내</strong> · 비교 평균은 온실 전체의 참값이 아닙니다 (눌러서 자세히)</summary>
+  <p>이 분석은 중앙 센서와 다른 관측 지점들 사이의 <strong>일치도</strong>를 봅니다. 중앙 센서의 절대 정확도나 온실 전체의 참값을 증명하지 않습니다.</p>
+  <p>4.12부터 중앙을 <em>뺀</em> 나머지 {{ result.others_count }}개 평균과 비교합니다. 4.11 방식(중앙 포함 {{ result.point_count }}개 평균)은 언제나 이번 값의 {{ result.legacy_ratio|floatformat:4 }}배라 참고값으로만 남깁니다.
+    <span class="muted">(참고: 4.11 방식 온도 {{ t.overall.rmse_legacy|floatformat:3 }}°C · 습도 {{ h.overall.rmse_legacy|floatformat:3 }}%p)</span></p>
+  <p>4.13부터 측정 간격을 자동으로 인식하고(이번 자료 {{ result.interval_label }}), 평균에 가려진 지점 간 차이(센서 간 범위·센서 간 상쇄·날짜 간 상쇄)를 RMSE 판정과 따로 보여 줍니다. 판정은 반올림하지 않은 실제 계산값으로 합니다.</p>
+</details>
+{% if project.has_legacy_settings %}
+<div class="flow-warnings" role="alert"><strong>허용 오차를 다시 검토해 주세요.</strong> 이 프로젝트의 허용 오차는 4.11 기준(중앙 포함 평균 RMSE)으로 정한 값입니다. 판정은 이제 중앙 vs 나머지 {{ result.others_count }}개 평균 RMSE로 하므로 같은 허용 오차라도 판정이 달라질 수 있습니다. 값을 확인한 뒤 '다시 계산'을 누르면 4.13 기준으로 저장됩니다.</div>
+{% endif %}
+{% if result.irregular %}<div class="flow-warnings" role="alert"><strong>측정 시각이 불규칙합니다.</strong> 근거가 부족하므로 모든 시간대 판정을 보류합니다. RMSE와 센서 간 범위는 참고값으로만 보세요.</div>{% endif %}
+{% if result.warnings %}<div class="flow-warnings" role="alert"><ul>{% for w in result.warnings %}<li>{{ w }}</li>{% endfor %}</ul></div>{% endif %}
+
+<section class="card bin-toolbar" aria-label="분석 단위">
+  <div class="segmented" role="group" aria-label="시간 구간 단위">
+    <a class="segmented-option{% if bin_minutes == 30 %} is-active{% endif %}" href="?bin=30#timetable" {% if bin_minutes == 30 %}aria-current="true"{% endif %}>30분 단위로 보기</a>
+    <a class="segmented-option{% if bin_minutes == 60 %} is-active{% endif %}" href="?bin=60#timetable" {% if bin_minutes == 60 %}aria-current="true"{% endif %}>1시간 단위로 보기</a>
+  </div>
+  <p class="bin-help">현재 <strong>{{ result.bin_label }}</strong> · 하루 {{ result.bin_count }}개 구간 · 측정 간격 {{ result.interval_label }}이라 구간당 하루 최대 {{ result.slots_per_bin }}개 관측. 구간 이름의 끝 시각은 포함하지 않습니다(예: {{ result.bins.1.label }} = {{ result.bins.1.start }} 이상 {{ result.bins.1.end }} 미만). 구간마다 원시 차이로 RMSE를 다시 계산하며, 전체 기간 값은 단위와 무관합니다. 30분 보기도 연속 관측 사이의 자기상관을 없애지 않습니다.</p>
+</section>
+
+{% if pairwise %}
+<section class="card pairwise-card" data-testid="pairwise-card" aria-labelledby="pairwise-title">
+  <div class="section-heading"><div><h2 id="pairwise-title">근접 배치 · 센서 쌍별 차이 (기기 간 상대 편차)</h2>
+  <p>이 프로젝트는 <strong>{{ project.get_experiment_design_display }}</strong> 실험입니다. 공간 차이(① 일치도·② 상쇄) 판정은 하지 않습니다. 기준 계측기가 없으므로 어느 센서가 맞는지는 알 수 없고, 절대 정확도나 정식 교정이 아닙니다.
+  {{ pairwise.start }} ~ {{ pairwise.end }} · {{ pairwise.interval_label }} 간격{% if pairwise.skip_minutes %} · 시작 후 {{ pairwise.skip_minutes }}분 안정화 제외({{ pairwise.skipped_rows }}행){% endif %}{% if project.experiment_note %} · 메모: {{ project.experiment_note }}{% endif %}</p></div></div>
+  {% for v in pairwise.variables.values %}
+  <h3>{{ v.label }} <small class="muted">동시 관측 {{ v.complete }}/{{ v.expected }}칸 · 기록 단위 {{ v.resolution|floatformat:"-1"|default:"?" }}</small></h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>쌍 (A − B)</th><th>n</th><th>평균편차</th><th>표준편차</th><th>RMSE</th><th>MAE</th><th>최대 |차이|</th><th>같은 값 비율</th><th>차이 분포 (값:칸 또는 백분위)</th><th>날짜별 평균편차</th></tr></thead>
+    <tbody>{% for pair in v.pairs %}<tr><td>{{ pair.a }} − {{ pair.b }}</td><td>{{ pair.n }}</td><td>{{ pair.bias|floatformat:3 }}</td><td>{{ pair.sd|floatformat:3 }}</td><td>{{ pair.rmse|floatformat:3 }}</td><td>{{ pair.mae|floatformat:3 }}</td><td>{{ pair.max_abs|floatformat:1 }}</td><td>{% if pair.same_share is not None %}{% widthratio pair.same_share 1 100 %}%{% else %}—{% endif %}</td><td class="dd-text">{% if pair.distribution_compact %}{% for d in pair.distribution %}{{ d.value|floatformat:"-1" }}:{{ d.count }}{% if not forloop.last %} · {% endif %}{% endfor %}{% else %}5% {{ pair.p05|floatformat:"-2" }} · 중앙값 {{ pair.p50|floatformat:"-2" }} · 95% {{ pair.p95|floatformat:"-2" }}{% if pair.within_step_share is not None %} · ±1단위 이내 {% widthratio pair.within_step_share 1 100 %}%{% endif %} <small class="muted">(값 {{ pair.distribution|length }}종 · 전체 분포는 CSV)</small>{% endif %}</td><td class="dd-text">{% for d in pair.daily %}{{ d.date|slice:"5:" }} {{ d.bias|floatformat:2 }}{% if not forloop.last %} · {% endif %}{% endfor %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="field-help">센서별 전체 평균 대비 편차: {% for r in v.relative %}{{ r.sensor }} {{ r.bias_vs_mean|floatformat:3 }}{{ v.unit }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>
+  {% endfor %}
+  <p class="field-help">읽는 법: 평균편차는 한 센서가 늘 높게(+) 또는 낮게(−) 재는 정도입니다. 표준편차는 그 편차를 뺀 뒤의 흔들림입니다(RMSE² = 평균편차² + 표준편차²). 정수 기록에서는 '같은 값 비율'과 분포를 함께 보세요. 날짜별 평균편차가 날마다 비슷해야 편차가 안정적이라고 볼 수 있습니다.</p>
+  <p class="field-help"><strong>보정에 쓰기:</strong> 공간 분석 프로젝트의 5단계 '기기 편차를 잰 자료가 있나요?'에서 이 프로젝트를 고르면, 위 '센서별 전체 평균 대비 편차'를 빼고 다시 판정합니다.</p>
+  <div class="export-actions"><a class="button button-secondary button-small" href="{% url 'studies:export' project.pk 'pairs' %}">센서 쌍별 차이 CSV</a></div>
+</section>
+{% endif %}
+{% if not project.is_colocated %}
+<style>
+.checkmap-card .cm-summary{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 12px}
+.cm-chip{border:1px solid var(--line,#d6d9e0);border-radius:999px;padding:4px 12px;font-weight:600;background:#fff}
+.cm-chip.is-check{border-color:#303F87;color:#303F87}
+.cm-grid{overflow-x:auto}
+.cm-grid[hidden]{display:none}
+.cm-toggle{margin:0 0 10px}
+.cm-toggle button{border:0;cursor:pointer;font:inherit}
+.cm-row{display:grid;grid-template-columns:72px repeat(24,minmax(30px,1fr));gap:2px;align-items:stretch;margin-bottom:2px;min-width:860px}
+.cm-row .cm-name{font-size:12px;font-weight:700;display:flex;align-items:center}
+.cm-cell{border-radius:3px;min-height:38px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10.5px;line-height:1.15;background:#eef0f6;color:#555;border:2px solid transparent}
+.cm-cell b{font-size:11px}
+.cm-cell.k-blind{background:#D94A4A;color:#fff;border-color:#1e1e1e;background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.18) 0 4px,transparent 4px 8px)}
+.cm-cell.k-halluc{background:#303F87;color:#fff;border-color:#1e1e1e;background-image:radial-gradient(rgba(255,255,255,.28) 1px,transparent 1.5px);background-size:6px 6px}
+.cm-cell.k-caution{background:#f7d6d6;color:#8a2a2a;border-color:#D94A4A;border-style:dashed}
+.cm-cell.k-hold{background:#fafafa;color:#aaa}
+.cm-cell.is-changed{outline:3px dashed #f0a020;outline-offset:-3px}
+.cm-hours{display:grid;grid-template-columns:72px repeat(24,minmax(30px,1fr));gap:2px;font-size:10px;color:#777;min-width:860px}
+.cm-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;margin-top:8px;color:#444}
+.cm-legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px}
+.offset-card .offset-options{display:grid;gap:10px;margin:10px 0}
+.offset-card label.opt{display:block;border:1px solid var(--line,#d6d9e0);border-radius:8px;padding:10px 12px;cursor:pointer}
+.offset-card .offset-manual{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}
+.offset-card .offset-manual input{width:100%}
+</style>
+<section class="card checkmap-card" id="checkmap" aria-labelledby="checkmap-title" data-testid="checkmap">
+  <div class="section-heading"><div><h2 id="checkmap-title">타임슬롯 지도 · 언제 가서 볼까 (Check Time)</h2>
+  <p>하루를 {{ result.bin_label }}로 나눈 칸입니다. <strong>빨강 = Blind Time</strong>(RMSE가 기준 초과) · <strong>남색 = Hallucination Time</strong>(센서 간 상쇄율이 기준 초과) · 연한 빨강 점선 = Caution Blind(칸 전체로는 이내지만 기준을 넘은 날이 2일 이상) · 옅은 칸 = Eye-opening Time. 빨강과 남색을 합친 것이 <strong>Check Time</strong>, 농가가 직접 가서 확인할 시간입니다. 칸 숫자는 RMSE입니다.{% if result.offsets %} <strong>기기 편차를 뺀 결과</strong>입니다.{% endif %}</p></div></div>
+  <div class="cm-summary">
+    <span class="cm-chip is-check" data-testid="check-total">Check Time {{ check_total }}칸</span>
+    {% for row in checkmap %}<span class="cm-chip">{{ row.label }} · Blind {{ row.blind }} · Hallucination {{ row.halluc }}{% if row.caution %} · <span data-testid="caution-{{ row.key }}">Caution Blind {{ row.caution }}</span>{% endif %}</span>{% endfor %}
+    {% if result.offsets %}<span class="cm-chip" data-testid="offset-changes">보정으로 바뀐 칸 {{ changes|length }}개</span>{% endif %}
+  </div>
+  {% if checkmap_raw %}
+  <div class="segmented cm-toggle" role="group" aria-label="보정 전·후 지도 전환" data-testid="checkmap-toggle">
+    <button type="button" class="segmented-option is-active" data-cm-view="after" aria-pressed="true">보정 후</button>
+    <button type="button" class="segmented-option" data-cm-view="before" aria-pressed="false">보정 전</button>
+  </div>
+  {% endif %}
+  <div class="cm-grid cm-view" data-view="after">
+    {% for row in checkmap %}
+    <div class="cm-row" data-testid="checkmap-{{ row.key }}"><div class="cm-name">{{ row.label }}</div>
+      {% for c in row.cells %}<a class="cm-cell k-{{ c.kind }}{% for ch in changes %}{% if ch.key == row.key and ch.index == c.index %} is-changed{% endif %}{% endfor %}" href="#timetable" title="{{ c.label }} · {{ c.name }}{% if c.rmse_text %} · RMSE {{ c.rmse_text }}{% endif %}{% if c.cancel_share is not None %} · 센서 간 상쇄율 {% widthratio c.cancel_share 1 100 %}%{% endif %}{% if c.over_days %} · 기준 넘은 날 {{ c.over_days }}일{% endif %}"><b>{{ c.mark }}</b>{{ c.rmse_text|default:"" }}</a>{% endfor %}
+    </div>
+    {% endfor %}
+    <div class="cm-hours"><span></span>{% for b in result.bins %}<span>{% if result.bin_minutes == 60 or b.minute == 0 %}{{ b.hour }}시{% endif %}</span>{% endfor %}</div>
+  </div>
+  <div class="cm-legend"><span><i style="background:#D94A4A"></i>B · Blind Time</span><span><i style="background:#303F87"></i>H · Hallucination Time</span><span><i style="background:#f7d6d6;border:2px dashed #D94A4A"></i>CB · Caution Blind (칸 전체는 이내, 2일 이상 초과 · Check Time 아님)</span><span><i style="background:#eef0f6"></i>Eye-opening Time</span><span><i style="background:#fafafa;border:1px solid #ddd"></i>· 판정 보류</span>{% if result.offsets %}<span><i style="outline:3px dashed #f0a020;outline-offset:-3px;background:#fff"></i>보정으로 판정이 바뀐 칸</span>{% endif %}</div>
+  {% if checkmap_raw %}
+  <div class="cm-grid cm-view" data-view="before" data-testid="checkmap-raw" hidden>
+    {% for row in checkmap_raw %}<div class="cm-row"><div class="cm-name">{{ row.label }}<br><small>보정 전</small></div>{% for c in row.cells %}<span class="cm-cell k-{{ c.kind }}{% for ch in changes %}{% if ch.key == row.key and ch.index == c.index %} is-changed{% endif %}{% endfor %}" title="{{ c.label }} · {{ c.name }}{% if c.rmse_text %} · RMSE {{ c.rmse_text }}{% endif %}"><b>{{ c.mark }}</b>{{ c.rmse_text|default:"" }}</span>{% endfor %}</div>{% endfor %}
+    <div class="cm-hours"><span></span>{% for b in result.bins %}<span>{% if result.bin_minutes == 60 or b.minute == 0 %}{{ b.hour }}시{% endif %}</span>{% endfor %}</div>
+  </div>
+  <details class="flow-details" data-testid="checkmap-changes"><summary>보정으로 바뀐 칸 {{ changes|length }}개 보기</summary>
+    <ul>{% for ch in changes %}<li>{{ ch.variable }} {{ ch.label }}: {{ ch.before }} → {{ ch.after }}</li>{% empty %}<li>판정이 바뀐 칸이 없습니다.</li>{% endfor %}</ul>
+  </details>
+  <script>
+  document.querySelectorAll('[data-cm-view]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var view = button.dataset.cmView;
+      document.querySelectorAll('.cm-view').forEach(function (grid) { grid.hidden = grid.dataset.view !== view; });
+      document.querySelectorAll('[data-cm-view]').forEach(function (b) { var on = b === button; b.classList.toggle('is-active', on); b.setAttribute('aria-pressed', on); });
+    });
+  });
+  </script>
+  {% endif %}
+</section>
+
+<form method="post" class="card offset-card" id="offsets" data-testid="offset-card">{% csrf_token %}
+  <input type="hidden" name="action" value="offsets">
+  <div class="section-heading"><div><h2>기기 편차를 잰 자료가 있나요?</h2>
+  <p>같은 공기를 재도 센서마다 값이 조금씩 다릅니다(기기 편차). 센서들을 한곳에 모아 잰 자료가 있으면, 그 편차를 빼고 다시 판정합니다. 특히 습도는 같은 자리에서도 기준을 넘는 차이가 날 수 있습니다. 보정은 교정이 아니며, 어느 센서가 맞는지는 알 수 없습니다.</p>
+  {% if result.offsets %}<p data-testid="offset-current"><strong>지금 적용 중:</strong> {{ project.offset_source }} · {% for var, per in result.offsets.items %}{% if var == "temperature" %}온도{% else %}습도{% endif %} {% for s, v in per.items %}{{ s }} {{ v|floatformat:2 }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if not forloop.last %} / {% endif %}{% endfor %}</p>{% endif %}</div></div>
+  <div class="offset-options">
+    <label class="opt"><input type="radio" name="offset_mode" value="project"{% if not colocated_projects %} disabled{% endif %}> <strong>예, 이 사이트의 근접 배치 프로젝트에서 가져올게요</strong>
+      <select name="offset_project" aria-label="근접 배치 프로젝트">{% for p in colocated_projects %}<option value="{{ p.pk }}">{{ p.name|default:p.pk }}</option>{% empty %}<option value="">근접 배치 프로젝트가 없습니다</option>{% endfor %}</select>
+      <small class="field-help">업로드 2단계에서 실험 설계를 '근접 배치'로 고른 프로젝트입니다. 센서마다 '센서 − 같은 시각 센서 평균'의 평균을 빼고 계산합니다.</small></label>
+    <label class="opt"><input type="radio" name="offset_mode" value="manual"> <strong>예, 센서별 편차 숫자를 알아요</strong>
+      <div class="offset-manual">{% for s in offset_sensors %}<span><small>{{ s }} 온도(°C)</small><input name="offset_temperature_{{ s }}" inputmode="decimal" placeholder="예 0.1"></span><span><small>{{ s }} 습도(%p)</small><input name="offset_humidity_{{ s }}" inputmode="decimal" placeholder="예 1.0"></span>{% endfor %}</div></label>
+    <label class="opt"><input type="radio" name="offset_mode" value="none"{% if not result.offsets %} checked{% endif %}> <strong>아니요, 보정 없이 볼게요</strong>
+      <small class="field-help">기기 편차를 모르면 습도 판정은 참고로 보세요. 센서들을 한곳에 하루 이상 모아 두고(첫 60분 제외) 다시 올리면 잴 수 있습니다.</small></label>
+  </div>
+  <button class="button" type="submit" data-testid="offset-submit">적용하고 다시 판정</button>
+</form>
+<section class="card verdict-card" aria-labelledby="verdict-title" id="verdict">
+  <div class="section-heading"><div><h2 id="verdict-title">판정 요약 · 두 가지를 따로 봅니다</h2><p>① 중앙-평균 일치도(RMSE) ② 공간적 차이(센서 간 범위·센서 간 상쇄·날짜 간 상쇄). ①이 '이내'여도 ②는 따로 확인해야 할 수 있습니다.</p></div></div>
+  <div class="verdict-grid">
+    {% for v in result.variables.values %}
+    <article class="verdict-col">
+      <h3>{{ v.label }}</h3>
+      <div class="verdict-line">
+        <span class="verdict-key">① 중앙-평균 일치도</span>
+        {% if v.tolerance %}
+        <span class="verdict-value">기준 {{ v.tolerance }}{{ v.unit }} · <b class="status-chip status-within">이내 {{ v.status_counts.within }}</b> <b class="status-chip status-caution">주의 {{ v.status_counts.caution }}</b> <b class="status-chip status-exceed">초과 {{ v.status_counts.exceed }}</b>{% if v.status_counts.hold %} <b class="status-chip status-hold">보류 {{ v.status_counts.hold }}</b>{% endif %}{% if v.status_counts.nodata %} <b class="status-chip status-nodata">관측 없음 {{ v.status_counts.nodata }}</b>{% endif %} <small>/ {{ result.bin_count }}구간</small></span>
+        {% else %}
+        <span class="verdict-value">기준 미설정 · 판정하지 않음 · 전체 RMSE {{ v.overall.rmse|floatformat:3 }}{{ v.unit }}</span>
+        {% endif %}
+      </div>
+      <div class="verdict-line{% if v.spatial %} is-alert{% endif %}" data-testid="spatial-summary-{{ v.key }}">
+        <span class="verdict-key">② 공간적 차이</span>
+        {% if v.spatial %}
+        <span class="verdict-value"><b class="spatial-flag">별도 확인 필요 {{ v.spatial|length }}구간</b> ①은 이내·주의·기준 없음이지만 차이가 평균에 가려졌거나(센서 간 상쇄·날짜 간 상쇄) 범위 기준을 넘었습니다.
+          <span class="verdict-bins">{% for s in v.spatial|slice:":6" %}<button type="button" class="attention-hour status-{{ s.status }}" data-bin="{{ s.index }}">{{ s.label }}<small>{% for flag in s.flags %}{% if flag.level == "primary" %}{% if not forloop.first %} · {% endif %}{{ flag.short }}{% endif %}{% endfor %}</small></button>{% endfor %}{% if v.spatial|length > 6 %}<span class="muted">외 {{ v.spatial|length|add:"-6" }}개</span>{% endif %}</span></span>
+        {% elif v.range_tolerance %}
+        <span class="verdict-value">범위 기준 {{ v.range_tolerance }}{{ v.unit }} · 이내 {{ v.range_counts.within }} · 주의 {{ v.range_counts.caution }} · 초과 {{ v.range_counts.exceed }}{% if v.range_counts.hold %} · 보류 {{ v.range_counts.hold }}{% endif %}</span>
+        {% else %}
+        <span class="verdict-value">범위 기준 미설정 · 위험 판정하지 않음 · 센서 간 범위 평균 {{ v.overall.spread_mean|floatformat:2 }}{{ v.unit }}, 최대 {{ v.overall.spread_max|floatformat:1 }}{{ v.unit }} · 센서 간 상쇄 비율 {% if v.overall.cancel_share is not None %}{% widthratio v.overall.cancel_share 1 100 %}%{% else %}—{% endif %}</span>
+        {% endif %}
+      </div>
+      {% if v.resolution_watch or v.cancel_notes %}
+      <div class="verdict-line verdict-sub" data-testid="spatial-watch-{{ v.key }}">
+        <span class="verdict-key">②-보조</span>
+        <span class="verdict-value">
+          {% if v.resolution_watch %}<b class="spatial-flag flag-res">분해능 주의 {{ v.resolution_watch|length }}구간</b> 상쇄 비율은 기준을 넘었지만 지워진 차이가 기록 단위({{ v.resolution|floatformat:"-1" }}{{ v.unit }})의 절반보다 작아 반올림만으로도 생길 수 있습니다. 별도 확인 수에는 넣지 않습니다.
+          <span class="verdict-bins">{% for s in v.resolution_watch %}<button type="button" class="attention-hour is-res" data-bin="{{ s.index }}">{{ s.label }}<small>{% for flag in s.flags %}{% if not forloop.first %} · {% endif %}{{ flag.short }}{% endfor %}</small></button>{% endfor %}</span>{% endif %}
+          {% if v.cancel_notes %}<span class="muted cancel-note-line">상쇄 '참고'(30% 초과 ~ {% widthratio result.cancel_threshold 1 100 %}% 이하) {{ v.cancel_notes|length }}구간은 배지 없이 상세 화면·CSV에서 볼 수 있습니다.</span>{% endif %}
+        </span>
+      </div>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  <p class="field-help"><b>센서 간 상쇄</b>(이전 이름 '시간상쇄'): 같은 시각에 서로 다른 센서들의 편차가 평균 과정에서 상쇄되는 현상입니다. 예: 비교 센서 하나는 중앙보다 높고 하나는 낮으면 평균에서 차이가 지워집니다. 상쇄량 K = (각 센서와 중앙 차이 크기의 평균) − (평균과 중앙 차이의 크기). 시간대 사이의 상쇄가 아닙니다.
+    <b>날짜 간 상쇄</b>: 같은 시간대에서 날짜별 평균편차의 방향이 달라 날짜를 통합하는 과정에서 편차가 상쇄되는 현상입니다. 예: 같은 14~15시라도 어떤 날은 +, 어떤 날은 −이면 구간 평균편차가 작아 보입니다. RMSE는 작아지지 않고 평균편차만 작아 보입니다.
+    두 비율 모두 사라진 차이 ÷ 원래 차이이며, 현재 기준 {% widthratio result.cancel_threshold 1 100 %}%를 넘으면 '우세' 배지{% if result.cancel_note_threshold %}, 30% 초과는 '참고'(상세 화면){% endif %}입니다. 지워진 크기가 기록 단위의 절반보다 작으면 배지를 '분해능 주의'로 낮춰 따로 셉니다. 이것은 수학적 상태이며 작물 위험을 뜻하지 않습니다. 센서 간 범위 기준을 정하지 않으면 위험 판정을 하지 않습니다.</p>
+</section>
+{% endif %}
+{% endwith %}
+{% endif %}
+
+<form method="post" class="card settings-bar" id="settings">{% csrf_token %}
+  <input type="hidden" name="bin" value="{{ bin_minutes }}">
+  <div class="settings-head">
+    <h2>판정 기준 <small class="criteria-state criteria-{{ project.criteria_state }}" data-testid="criteria-state">{% if project.criteria_state == "default" %}권장 기본값 사용 중{% elif project.criteria_unset %}기준 미설정{% else %}사용자 지정{% endif %}</small></h2>
+    <p>기준을 정하지 않아도 결과는 볼 수 있습니다. 온도와 습도는 따로 정합니다.</p>
+  </div>
+  <div class="criteria-note" data-testid="criteria-note">
+    <strong>권장 기본값은 예시 운영 기준입니다.</strong> 과학적으로 검증된 보편 기준이 아닙니다.
+    이 자료의 기록 단위({% if result %}온도 {{ result.resolutions.temperature|floatformat:"-1"|default:"?" }}°C · 습도 {{ result.resolutions.humidity|floatformat:"-1"|default:"?" }}%{% else %}자동 인식{% endif %})에서 기기 편차·반올림만으로 생길 수 있는 차이보다 조금 크게 잡았습니다
+    {% if recommended %}(온도 RMSE {{ recommended.temperature_tolerance }}°C · 습도 RMSE {{ recommended.humidity_tolerance }}%p · 온도 범위 {{ recommended.temperature_range_tolerance }}°C · 습도 범위 {{ recommended.humidity_range_tolerance }}%p){% endif %}.
+    기기 간 편차를 확인하는 근접 배치 실험 뒤 다시 정하는 것을 권합니다. 직접 바꾼 값은 자동으로 덮어쓰지 않습니다.
+  </div>
+  {% if form.non_field_errors %}<div class="flow-errors" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+  <div class="settings-fields">
+    {% for row in form.basic_rows %}{% with field=row.field %}
+    <div class="field{% if field.errors %} has-error{% endif %}">
+      <label for="{{ field.id_for_label }}">{{ field.label }} <span class="origin-chip origin-{{ row.origin }}" data-testid="origin-{{ field.name }}">{% if row.origin == "default" %}권장값{% elif row.origin == "custom" %}사용자 수정{% else %}미설정{% endif %}</span></label>
+      {{ field }}
+      <p class="field-tip">{{ field.help_text }}{% if row.default is not None and row.origin != "default" %} 권장값 {{ row.default }}.{% endif %}</p>
+      {% for e in field.errors %}<p class="field-error">{{ e }}</p>{% endfor %}
+    </div>
+    {% endwith %}{% endfor %}
+  </div>
+  <details class="advanced-settings" id="advanced-settings"{% if form.advanced_has_errors %} open{% endif %}>
+    <summary>고급 설정 · 유효일, 분석 기간, 시각 정렬 <small>(기본값을 그대로 써도 됩니다)</small></summary>
+    <div class="settings-fields">
+      {% for field in form.advanced_fields %}
+      <div class="field{% if field.errors %} has-error{% endif %}">
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        <p class="field-tip">{{ field.help_text }}</p>
+        {% for e in field.errors %}<p class="field-error">{{ e }}</p>{% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+    <p class="field-help">
+      유효일 = 그 구간에 동시 관측이 하루 최대 관측 수의 {% if result %}<strong>{% widthratio result.valid_ratio 1 100 %}%</strong>{% else %}일정 비율{% endif %} 이상인 날짜{% if result %}(측정 간격 {{ result.interval_label }} · {{ result.bin_label }} 구간 최대 {{ result.slots_per_bin }}개 중 {{ result.min_slots }}개{% if result.min_slots_source == "user" and project.has_custom_slot_counts %} · 4.12에서 정한 관측 수 기준 유지{% elif result.min_slots_source == "derived" %} · 1시간 기준 {{ project.min_slots_per_day }}개와 같은 비율로 자동 환산{% elif result.min_slots_source == "user" %} · 사용자 지정{% else %} · 기본값{% endif %}){% endif %}.
+      유효일이 {{ project.min_valid_days }}일 미만이면 판정을 보류합니다(RMSE는 참고값). 50%·2일 기본값은 운영 설정이며 통계적 유의성을 보장하지 않습니다.
+      분석 기간을 비우면 위치 구간 전체({{ period.label }})를 씁니다.{% if result %} 시각 정렬 허용 차이: {{ result.interval.tolerance_label }}({% if result.interval.tolerance_source == "user" %}사용자 지정{% else %}자동 · 측정 간격의 20%{% endif %}).{% endif %}
+    </p>
+  </details>
+  <div class="settings-actions">
+    <button class="button button-primary" type="submit" name="action" value="save">다시 계산</button>
+    <button class="button button-secondary" type="submit" name="action" value="restore_defaults" formnovalidate data-testid="restore-defaults">{% if project.criteria_unset %}권장 기본값 적용{% else %}기본값 복원{% endif %}</button>
+  </div>
+  <p class="field-help">'기본값 복원'은 위 네 기준만 권장값으로 되돌립니다. 고급 설정은 그대로 둡니다. 칸을 모두 비우고 '다시 계산'을 누르면 기준 미설정 상태로 저장됩니다.</p>
+</form>
+
+{% if result %}
+{% with t=result.variables.temperature h=result.variables.humidity %}
+{% if not project.is_colocated %}
+<section class="summary-grid" aria-label="전체 기간 요약">
+  <article class="summary-card">
+    <span class="summary-label">온도 일치도 RMSE · 전체 기간</span>
+    <strong>{{ t.overall.rmse|floatformat:3 }}<small>°C</small></strong>
+    <span>MAE {{ t.overall.mae|floatformat:3 }}°C · 평균편차 {{ t.overall.bias|floatformat:3 }}°C</span>
+    <span class="summary-sub">센서 간 범위 평균 {{ t.overall.spread_mean|floatformat:2 }}°C (최대 {{ t.overall.spread_max|floatformat:1 }}°C) · 센서 간 상쇄 칸 {{ t.overall.opposite_slots }}</span>
+  </article>
+  <article class="summary-card">
+    <span class="summary-label">습도 일치도 RMSE · 전체 기간</span>
+    <strong>{{ h.overall.rmse|floatformat:3 }}<small>%p</small></strong>
+    <span>MAE {{ h.overall.mae|floatformat:3 }}%p · 평균편차 {{ h.overall.bias|floatformat:3 }}%p</span>
+    <span class="summary-sub">센서 간 범위 평균 {{ h.overall.spread_mean|floatformat:2 }}%p (최대 {{ h.overall.spread_max|floatformat:1 }}%p) · 센서 간 상쇄 칸 {{ h.overall.opposite_slots }}</span>
+  </article>
+  <article class="summary-card">
+    <span class="summary-label">분석에 쓴 동시 관측 n ({{ result.interval_label }} 간격)</span>
+    <strong>{{ t.complete_slots }}<small>/ {{ result.expected_slots }}</small></strong>
+    <span>제외 · 온도 {{ t.excluded_slots }}칸 · 습도 {{ h.excluded_slots }}칸 (한 센서라도 빠진 시각은 평균을 내지 않음)</span>
+  </article>
+  <article class="summary-card">
+    <span class="summary-label">관측 일수</span>
+    <strong>{{ t.overall.days }}<small>일</small></strong>
+    <span>판정 보류 구간 · 온도 {{ t.hold_bins|length }}개 · 습도 {{ h.hold_bins|length }}개 / {{ result.bin_count }}개{% if result.empty_bins %} · 관측 없음 {{ result.empty_bins|length }}개{% endif %}</span>
+  </article>
+</section>
+
+<section class="card attention-card" aria-labelledby="attention-title">
+  <h2 id="attention-title">점검 시간대 · 중앙 센서 하나만 볼 때 추가 확인이 필요한 시간대</h2>
+  <div class="attention-grid">
+    {% for v in result.variables.values %}
+    <div class="attention-col">
+      <h3>{{ v.label }} <small>{% if v.tolerance %}허용 기준 {{ v.tolerance }}{{ v.unit }} 초과·주의{% else %}기준 미설정 · 상대적으로 RMSE가 큰 3개 (위험 판정 아님){% endif %}</small></h3>
+      {% if v.attention %}
+      <ul class="attention-list">{% for a in v.attention %}<li><button type="button" class="attention-hour status-{{ a.status }}" data-bin="{{ a.index }}">{{ a.label }}<small>{{ a.rmse_text }}{{ v.unit }}</small></button></li>{% endfor %}</ul>
+      {% else %}
+      <p class="muted">{% if v.tolerance %}허용 기준을 넘는 시간대가 없습니다(판정 보류 구간 제외).{% else %}비교할 시간대가 없습니다.{% endif %}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <p class="field-help">설정한 기준과 이 관측 기간 안에서의 판정입니다. 온실 전체 대표성이나 연중 신뢰성을 증명하지 않으며, RMSE가 낮다고 작물 환경이 적절하다는 뜻도 아닙니다(센서 간 일치도 ≠ 생육 환경의 적절성).</p>
+</section>
+
+<div class="plan-layout" id="timetable">
+  <section class="card plan-card">
+    <div class="section-heading">
+      <div><h2>시간대별 일치도 · Daily Plan <small class="bin-tag">{{ result.bin_label }}</small></h2><p>시간대를 누르면 자세한 값이 나옵니다. 값 = 중앙−비교 평균 차이의 일치도 RMSE · 막대 = 가장 큰 구간 대비 상대 크기{% if t.tolerance or h.tolerance %} · 세로선 = 허용 기준{% endif %} · <b class="spatial-flag flag-sync">센서 간 상쇄</b> = 같은 시각 센서들의 편차가 평균에서 지워짐 · <b class="spatial-flag flag-date">날짜 간 상쇄</b> = 같은 시간대의 날짜별 평균편차 방향이 엇갈려 날짜를 합칠 때 지워짐 · <b class="spatial-flag flag-range">범위초과</b>/<b class="spatial-flag flag-range">범위주의</b> = 센서 간 범위 기준 초과/일부 날짜 초과 · 점선 배지 = 분해능 주의 · 배지가 없어도 칸에 마우스를 올리거나 눌러 상쇄 비율을 볼 수 있습니다</p></div>
+    </div>
+    <div class="status-legend">
+      <span class="status-chip status-within">이내</span><span>허용 기준 이내</span>
+      <span class="status-chip status-caution">주의</span><span>구간은 이내 · 일부 날짜 초과</span>
+      <span class="status-chip status-exceed">초과</span><span>허용 기준 초과</span>
+      <span class="status-chip status-hold">보류</span><span>유효일 부족 · 참고값</span>
+      <span class="status-chip status-unset">기준 없음</span><span>기준 미설정</span>
+      {% if result.empty_bins %}<span class="status-chip status-nodata">관측 없음</span><span>이 간격으로는 측정 시각 없음</span>{% endif %}
+    </div>
+    <ol class="plan-list{% if result.bin_minutes == 30 %} is-half{% endif %}">
+      {% for row in timetable %}
+      <li>
+        <button type="button" class="plan-row" data-bin="{{ row.index }}" aria-pressed="false" aria-controls="hour-detail" aria-label="{{ row.range }}">
+          <span class="plan-time">{{ row.label }}</span>
+          {% include "studies/_plan_cell.html" with item=row.temperature unit="°C" var_label="온도" tolerance=t.tolerance peak=t.peak_rmse %}
+          {% include "studies/_plan_cell.html" with item=row.humidity unit="%p" var_label="습도" tolerance=h.tolerance peak=h.peak_rmse %}
+          <span class="plan-n" title="사용한 동시 관측 수 / 유효일 / 관측일">n {{ row.temperature.n }}<small>{{ row.temperature.valid_days }}/{{ row.temperature.days }}일</small></span>
+        </button>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+  <aside class="card plan-detail" id="hour-detail" aria-live="polite">
+    <p class="muted">시간대를 선택하세요.</p>
+  </aside>
+</div>
+
+<section class="chart-grid">
+  <article class="card chart-panel"><div class="section-heading"><div><h2>{{ result.bin_label }}별 온도 일치도 RMSE · MAE</h2><p>중앙 − 나머지 {{ result.others_count }}개 평균 · °C{% if t.tolerance %} · 점선 = 허용 기준 {{ t.tolerance }}°C{% endif %} · 회색 = 판정 보류(참고값)</p></div></div><div class="chart" id="chart-bins-temperature"></div></article>
+  <article class="card chart-panel"><div class="section-heading"><div><h2>{{ result.bin_label }}별 습도 일치도 RMSE · MAE</h2><p>중앙 − 나머지 {{ result.others_count }}개 평균 · %p{% if h.tolerance %} · 점선 = 허용 기준 {{ h.tolerance }}%p{% endif %} · 회색 = 판정 보류(참고값)</p></div></div><div class="chart" id="chart-bins-humidity"></div></article>
+  <article class="card chart-panel"><div class="section-heading"><div><h2>{{ result.bin_label }}별 온도 · 센서 간 범위와 센서 간 상쇄</h2><p>막대 = 범위 R 구간 평균(중앙 포함 {{ result.point_count }}개) · 점 = 범위 최대 · 선 = 센서 간 상쇄 비율(%, 오른쪽 축 · 같은 시각){% if t.range_tolerance %} · 점선 = 범위 기준{% endif %}</p></div></div><div class="chart" id="chart-spread-temperature"></div></article>
+  <article class="card chart-panel"><div class="section-heading"><div><h2>{{ result.bin_label }}별 습도 · 센서 간 범위와 센서 간 상쇄</h2><p>막대 = 범위 R 구간 평균(중앙 포함 {{ result.point_count }}개) · 점 = 범위 최대 · 선 = 센서 간 상쇄 비율(%, 오른쪽 축 · 같은 시각){% if h.range_tolerance %} · 점선 = 범위 기준{% endif %}</p></div></div><div class="chart" id="chart-spread-humidity"></div></article>
+  <article class="card chart-panel chart-wide"><div class="section-heading"><div><h2>전체 기간 온도 · 중앙 vs 비교 센서</h2><p>{{ result.interval_label }} 간격 · 결측 시각은 선을 끊어 표시 · 아래 = 시점별 차이(중앙 − 나머지 {{ result.others_count }}개 평균)</p></div></div><div class="chart chart-tall" id="chart-series-temperature"></div></article>
+  <article class="card chart-panel chart-wide"><div class="section-heading"><div><h2>전체 기간 습도 · 중앙 vs 비교 센서</h2><p>{{ result.interval_label }} 간격 · 결측 시각은 선을 끊어 표시 · 아래 = 시점별 차이(중앙 − 나머지 {{ result.others_count }}개 평균)</p></div></div><div class="chart chart-tall" id="chart-series-humidity"></div></article>
+  <article class="card chart-panel chart-wide"><div class="section-heading"><div><h2>{{ result.bin_label }}별 관측 개수 · 유효일수</h2><p>막대 = 사용한 동시 관측 n(온도) · 선 = 데이터가 있는 날짜 수 / 유효일(하루 {{ result.min_slots }}개 이상)</p></div></div><div class="chart" id="chart-coverage"></div></article>
+</section>
+{% endif %}
+
+<section class="flow-grid-2">
+  <article class="card notes-card">
+    <h2>해석할 때 지킬 점</h2>
+    <ul>
+      <li><strong>비교 센서 평균은 온실 전체의 참값이 아닙니다.</strong> 결과는 중앙 센서와 다른 {{ result.others_count }}개 관측 지점 평균의 일치도입니다.</li>
+      <li><strong>RMSE '이내'는 평균과 비슷했다는 뜻입니다.</strong> 중앙 25°C, 비교 센서 20°C·30°C면 평균도 25°C라 RMSE는 0이지만 지점 간에는 10°C 차이가 있습니다. 그래서 판정 요약의 ② 공간적 차이를 함께 봅니다.</li>
+      <li><strong>두 가지 상쇄를 구분합니다.</strong> <b>센서 간 상쇄</b>는 같은 시각에 서로 다른 센서들의 편차가 평균 과정에서 지워지는 현상입니다(상쇄량 K, RMSE도 작게 만듦). <b>날짜 간 상쇄</b>는 같은 시간대에서 날짜별 평균편차의 방향이 달라 날짜를 합칠 때 지워지는 현상입니다(RMSE에는 영향 없음, 구간 평균편차만 작아 보임).</li>
+      <li><strong>센서 간 일치도와 작물 환경의 적절성은 다릅니다.</strong> 모든 센서가 같은 값이어도 그 값이 작물에 적절한지는 따로 판단해야 합니다.</li>
+      <li>온도(°C)와 상대습도(%p)는 결측 판단부터 계산·판정까지 따로 했으며 합치지 않았습니다.</li>
+      <li>센서의 설치 높이와 기기별 측정 편차가 수평 위치 차이와 섞여 결과에 나타날 수 있습니다.</li>
+      {% if t.resolution == 1.0 or h.resolution == 1.0 %}<li>측정값이 {% if t.resolution == 1.0 %}온도 1°C{% endif %}{% if t.resolution == 1.0 and h.resolution == 1.0 %}·{% endif %}{% if h.resolution == 1.0 %}습도 1%{% endif %} 단위 정수로 기록되어 있습니다. 분해능보다 작은 차이는 반올림 영향일 수 있습니다.</li>{% endif %}
+      <li>연속 관측 n은 서로 독립된 표본이 아닙니다. 날짜 수와 날짜별 RMSE 범위를 함께 보세요. 시간대 결과를 일반화하려면 더 많은 날짜와 계절이 필요합니다.</li>
+    </ul>
+  </article>
+  <article class="card notes-card">
+    <h2>데이터 품질 · 내보내기</h2>
+    <p class="field-help"><strong>측정 간격 {{ result.interval_label }}</strong>{% if result.interval.mixed %} (센서마다 다름){% endif %} · 시각 정렬 허용 {{ result.interval.tolerance_label }} · 보간·복제 없음</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>센서</th><th>역할</th><th>위치</th><th>행 있는 칸</th><th>온도 결측</th><th>습도 결측</th><th>중복</th></tr></thead>
+      <tbody>{% for m in result.missing %}<tr><td>{{ m.센서 }}</td><td>{% if m.센서 == result.center %}중앙{% else %}비교{% endif %}</td><td>{{ m.위치|default:"—" }}</td><td>{{ m.행_있는_슬롯수 }}/{{ m.기대_슬롯수 }}</td><td>{{ m.온도_결측 }}</td><td>{{ m.상대습도_결측 }}</td><td>{{ m.중복행수 }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <details class="flow-details" data-testid="exclusions">
+      <summary>제외된 측정값의 수와 이유</summary>
+      {% for v in result.variables.values %}
+      <p class="field-help"><strong>{{ v.label }}</strong> · 분석 사용 n {{ v.coverage.complete }} / 전체 칸 {{ v.coverage.expected }}</p>
+      <ul class="field-help">{% for e in v.exclusions %}<li>{{ e.reason }}: {{ e.count }}{{ e.unit }}</li>{% empty %}<li>제외된 값 없음</li>{% endfor %}</ul>
+      {% endfor %}
+    </details>
+    {% for note in result.notes %}<p class="field-help">{{ note }}</p>{% endfor %}
+    <p class="field-help">원본 {{ project.source_filename }} · SHA-256 {{ project.source_sha256|slice:":16" }}… · {{ project.source_encoding }}</p>
+    <div class="export-actions">
+      <a class="button button-secondary button-small" href="{% url 'studies:export' project.pk 'hourly' %}?bin={{ result.bin_minutes }}">{{ result.bin_label }}별 결과 CSV</a>
+      <a class="button button-secondary button-small" href="{% url 'studies:export' project.pk 'timeseries' %}?bin={{ result.bin_minutes }}">{{ result.interval_label }} 시계열 CSV</a>
+      <a class="button button-secondary button-small" href="{% url 'studies:sensors' project.pk %}">센서 설정 바꾸기</a>
+    </div>
+    <p class="field-help">CSV의 모든 행에 분석 단위({{ result.bin_label }}), 측정 간격, 비교 기준이 적힙니다. 구간 끝 시각은 포함하지 않습니다. 4.11 방식 값은 '참고_' 열에만 있습니다.</p>
+  </article>
+</section>
+{% endwith %}
+{% if not project.is_colocated %}{{ chart|json_script:"analysis-data" }}{% endif %}
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if result %}<script src="https://cdn.plot.ly/plotly-3.0.1.min.js" charset="utf-8" defer></script><script src="{% static 'js/study-results.js' %}?v=flow-4131" defer></script>{% endif %}{% endblock %}

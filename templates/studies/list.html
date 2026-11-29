@@ -1,0 +1,32 @@
+{% extends "studies/flow_base.html" %}
+{% block title %}분석 목록{% endblock %}
+{% block flow %}
+<section class="flow-section">
+  <div class="eyebrow">ANALYSIS PROJECTS</div>
+  <h1 class="flow-title">분석 목록</h1>
+  <p class="flow-lead">프로젝트마다 업로드한 CSV 원문과 온실 크기·센서 좌표를 따로 보관합니다. 서로의 데이터는 섞이지 않습니다.</p>
+</section>
+<div class="card">
+  {% if projects %}
+  <div class="table-wrap"><table class="project-table">
+    <thead><tr><th>구분</th><th>분석 이름</th><th>관측 기간</th><th>센서</th><th>온실</th><th>중앙 센서</th><th>진행</th><th></th></tr></thead>
+    <tbody>
+      {% for item in projects %}
+      <tr>
+        <td><span class="kind-badge kind-{{ item.data_kind }}">{% if item.is_demo %}DEMO{% else %}실측{% endif %}</span></td>
+        <td><strong>{{ item.name|default:"이름 미지정" }}</strong><br><small class="muted">{{ item.source_filename }}</small></td>
+        <td>{{ item.summary.start }}<br>~ {{ item.summary.end }}</td>
+        <td>{{ item.summary.valid_sensor_count }}개</td>
+        <td>{% if item.has_dimensions %}{{ item.get_shape_display }} {{ item.length_m }}×{{ item.width_m }}×{{ item.height_m }}m{% else %}—{% endif %}</td>
+        <td>{{ item.center_label|default:"—" }}</td>
+        <td>{% if item.sensors_confirmed %}분석 가능{% else %}{{ item.completed_step|add:1 }}단계{% endif %}</td>
+        <td><a class="button button-secondary button-small" href="{% if item.sensors_confirmed %}{% url 'studies:analysis' item.pk %}{% else %}{% url 'studies:name' item.pk %}{% endif %}">{% if item.sensors_confirmed %}결과 보기{% else %}이어서 하기{% endif %}</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <div class="empty-state compact"><span class="empty-symbol">+</span><h2>아직 분석이 없습니다</h2><p>CSV를 올려 첫 분석을 시작하세요.</p><a class="button button-primary" href="{% url 'studies:home' %}">새 분석</a></div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{% if project %}{{ project.name|default:project.source_filename }}{% else %}중앙 센서 분석{% endif %}{% endblock %}
+{% block footer_note %}{% if project %}{% if project.is_demo %}DEMO 예시 데이터 · 실측 결과가 아닙니다{% else %}업로드한 실측 CSV 기준 · 관측 기간 안의 결과이며 온실 전체의 참값이 아닙니다{% endif %}{% else %}CSV 원문은 분석 프로젝트별로 따로 보관하며 기존 온실·측정 데이터를 바꾸지 않습니다{% endif %}{% endblock %}
+{% block content %}
+<div class="flow">
+  {% if current_step %}
+  <nav class="stepper" aria-label="분석 단계">
+    <ol>
+      {% for step in steps %}
+      <li class="stepper-item{% if step.current %} is-current{% elif step.done %} is-done{% elif step.locked %} is-locked{% endif %}">
+        {% if step.url and not step.current %}<a href="{{ step.url }}">{% else %}<span{% if step.current %} aria-current="step"{% endif %}>{% endif %}
+          <b>{% if step.done %}✓{% else %}{{ step.number }}{% endif %}</b><span class="stepper-label">{{ step.label }}</span>
+        {% if step.url and not step.current %}</a>{% else %}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+  </nav>
+  {% endif %}
+  {% if project %}
+  <div class="flow-project">
+    <span class="kind-badge kind-{{ project.data_kind }}">{% if project.is_demo %}DEMO 예시 · 실측 아님{% else %}실측 CSV{% endif %}</span>
+    <strong>{{ project.name|default:"이름 미지정" }}</strong>
+    <span class="muted">{{ project.source_filename }}</span>
+  </div>
+  {% endif %}
+  {% block flow %}{% endblock %}
+</div>
+{% endblock %}

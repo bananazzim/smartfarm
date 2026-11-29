@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ feature }} · 정리된 기능{% endblock %}
+{% block breadcrumb %}도구 <span>/</span> {{ feature }}{% endblock %}
+{% block content %}
+<section class="card retired-card" data-testid="retired-feature" style="max-width:760px;margin:32px auto;padding:28px">
+  <div class="eyebrow">GSO 4.13 · 정리된 기능</div>
+  <h1>{{ feature }} 화면은 더 이상 제공하지 않습니다</h1>
+  <p>GSO는 처음에 <strong>"센서 3개의 최적 배치를 추천한다"</strong>는 목표로 시작했습니다. 그러나 온실 전체의 참값을 알 수 없으므로 어떤 배치가 '최적'인지 검증할 수 없었습니다. 그래서 연구 질문을 바꾸었습니다.</p>
+  <blockquote style="margin:16px 0;padding:12px 16px;border-left:4px solid var(--brand,#c83e59);background:#fff7f5">단동온실에서 중앙 센서와 다른 관측 지점들의 온습도 일치도는 시간대에 따라 어떻게 변화하는가?</blockquote>
+  <p>이전 화면의 '추천 조합'과 '설치 좌표'는 고정 시드로 만든 예시 데이터에서 계산한 값이며, 실제 설치 권고가 아니었습니다. 혼동을 막기 위해 메뉴에서 뺐습니다. 저장된 데이터와 계산 코드는 지우지 않았습니다(3D 시뮬레이터가 같은 코드를 씁니다).</p>
+  <div class="flow-actions" style="justify-content:flex-start">
+    <a class="button button-primary" href="{% url 'studies:home' %}">중앙 센서 일치도 분석하기 →</a>
+    <a class="button button-secondary" href="{% url 'simulator' %}">3D 센서 위치 보기</a>
+  </div>
+  <p class="muted small-text" style="margin-top:14px">개발·검증 목적으로 이전 화면이 필요하면 서버 설정에 GSO_LEGACY_OPTIMIZATION=true를 넣습니다.</p>
+</section>
+{% endblock %}

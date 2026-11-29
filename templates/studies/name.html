@@ -1,0 +1,64 @@
+{% extends "studies/flow_base.html" %}
+{% block flow %}
+<section class="flow-section">
+  <div class="eyebrow">STEP 2 · 분석 이름</div>
+  <h1 class="flow-title">업로드한 데이터를 확인하고 이름을 정합니다</h1>
+  <div class="fact-grid">
+    <div class="fact"><span>유효 센서</span><strong>{{ summary.valid_sensor_count }}<small>개</small></strong><em>{{ summary.sensors|join:", " }}</em></div>
+    <div class="fact"><span>관측 기간</span><strong class="fact-text">{{ summary.start }}<br>~ {{ summary.end }}</strong><em>달력 기준 {{ summary.days }}일</em></div>
+    <div class="fact"><span>기록 개수</span><strong>{{ summary.rows }}<small>행</small></strong><em>건너뛴 제목·헤더 줄 {{ summary.skipped_lines }}개</em></div>
+    <div class="fact fact-interval{% if interval.irregular %} is-warn{% endif %}" data-testid="interval-fact"><span>측정 간격 (자동 인식)</span><strong>{{ interval.label }}</strong><em>{% if interval.irregular %}불규칙한 시각 포함 · 판정 보류{% elif interval.mixed %}센서마다 간격이 다름 · 가장 촘촘한 간격으로 정렬{% else %}모든 센서 같은 간격 · 시각 정렬 허용 {{ interval.tolerance_label }}{% endif %}</em></div>
+    <div class="fact"><span>센서 좌표</span><strong class="fact-text">{% if summary.has_coordinates %}CSV에 있음{% else %}없음{% endif %}</strong><em>{% if summary.has_coordinates %}4단계에서 실제 설치 위치와 대조{% else %}4단계에서 직접 입력{% endif %}</em></div>
+  </div>
+  <div class="column-chips" aria-label="인식한 열">
+    <span class="muted">인식한 열</span>
+    {% for column in summary.columns %}<span class="column-chip"><b>{{ column.label }}</b>{% if column.header != column.label %} ← {{ column.header }}{% endif %}</span>{% endfor %}
+  </div>
+  {% if summary.warnings %}
+  <div class="flow-warnings" role="status"><strong>확인할 점</strong><ul>{% for warning in summary.warnings %}<li>{{ warning }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  <details class="flow-details">
+    <summary>센서별 기록 수 보기</summary>
+    <div class="table-wrap"><table>
+      <thead><tr><th>센서</th><th>위치 설명</th><th>행</th><th>온도 값</th><th>습도 값</th><th>위치 구간</th></tr></thead>
+      <tbody>{% for item in summary.per_sensor %}<tr><td>{{ item.sensor }}</td><td>{{ item.location|default:"—" }}</td><td>{{ item.rows }}</td><td>{{ item.valid_temperature }}</td><td>{{ item.valid_humidity }}</td><td>{{ item.segments }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </details>
+  <details class="flow-details" open>
+    <summary>센서별 측정 간격 · 시각 정렬 규칙</summary>
+    <div class="table-wrap"><table>
+      <thead><tr><th>센서</th><th>관측 시각 수</th><th>측정 간격</th><th>간격 규칙성</th></tr></thead>
+      <tbody>{% for item in interval.sensors %}<tr><td>{{ item.sensor }}</td><td>{{ item.observations }}</td><td>{{ item.label }}</td><td>{% if item.on_grid_share is not None %}{% widthratio item.on_grid_share 1 100 %}%{% else %}—{% endif %}{% if not item.regular %} · 불규칙{% endif %}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="field-help">분석은 {{ interval.label }} 격자로 시각을 맞춥니다. 각 관측값은 가장 가까운 격자 시각 <strong>하나</strong>에만 배정하고, 격자와 {{ interval.tolerance_label }}보다 멀면 제외합니다. 측정하지 않은 시각을 보간하거나 값을 복제해 채우지 않습니다. 간격이 긴 센서가 있으면 그 센서가 기록한 시각에서만 비교합니다.</p>
+  </details>
+</section>
+<form method="post" class="card flow-form">{% csrf_token %}
+  <div class="field field-large">
+    <label for="{{ form.name.id_for_label }}">분석 이름</label>
+    {{ form.name }}
+    {% for error in form.name.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+    <p class="field-help">파일 이름과 기간으로 제안했습니다. 예: 19번 단동온실 · 11월 1주차</p>
+  </div>
+  <fieldset class="field" data-testid="experiment-design">
+    <legend>{{ form.experiment_design.label }}</legend>
+    <div class="design-options">{% for radio in form.experiment_design %}<label>{{ radio.tag }} {{ radio.choice_label }}</label>{% endfor %}</div>
+    {% for error in form.experiment_design.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+    <p class="field-help">{{ form.experiment_design.help_text }} 실험마다 CSV를 따로 올려 프로젝트를 나누세요. 배치가 다른 자료를 한 프로젝트에 섞지 않습니다.</p>
+  </fieldset>
+  <div class="field">
+    <label for="{{ form.experiment_note.id_for_label }}">{{ form.experiment_note.label }}</label>
+    {{ form.experiment_note }}
+  </div>
+  <div class="field">
+    <label for="{{ form.stabilization_minutes.id_for_label }}">{{ form.stabilization_minutes.label }}</label>
+    {{ form.stabilization_minutes }}
+    {% for error in form.stabilization_minutes.errors %}<p class="field-error">{{ error }}</p>{% endfor %}
+    <p class="field-help">{{ form.stabilization_minutes.help_text }}</p>
+  </div>
+  <div class="flow-actions">
+    <a class="button button-secondary" href="{% url 'studies:home' %}">← 다른 파일 올리기</a>
+    <button class="button button-primary" type="submit">저장하고 다음 →</button>
+  </div>
+</form>
+{% endblock %}
